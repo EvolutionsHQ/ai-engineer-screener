@@ -1,0 +1,81 @@
+---
+name: CodeQL (weekly)
+
+# Public repo: no pull_request triggers, so untrusted PR code never runs on the
+# self-hosted runner.
+on:
+  schedule:
+    # Mondays 06:47 UTC.
+    - cron: "47 6 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: codeql-weekly
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }}, none)
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check CodeQL default setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GITHUB_TOKEN lacks Administration: read. This probe is diagnostic only;
+          # upload acceptance and confirmed SARIF processing are the required gates.
+          if state="$(gh api "repos/${GITHUB_REPOSITORY}/code-scanning/default-setup" --jq '.state')"; then
+            printf 'CodeQL default setup state (diagnostic only): %s\n' "$state"
+          else
+            echo "::warning::Default setup state is unreadable; upload and SARIF processing must still succeed"
+          fi
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+
+      - name: Perform CodeQL analysis
+        id: analyze
+        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          category: /language:${{ matrix.language }}
+          wait-for-processing: true
+
+      - name: Verify SARIF processing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SARIF_ID: ${{ steps.analyze.outputs.sarif-id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SARIF_ID" ]]; then
+            echo "::error::CodeQL analysis returned no SARIF upload id"
+            exit 1
+          fi
+          processing_status="$(gh api "repos/${GITHUB_REPOSITORY}/code-scanning/sarifs/${SARIF_ID}" \
+            --jq '.processing_status')"
+          if [[ "$processing_status" != "complete" ]]; then
+            echo "::error::CodeQL SARIF processing was not confirmed complete"
+            exit 1
+          fi
+          echo "CodeQL SARIF processing is complete"
