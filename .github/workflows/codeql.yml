@@ -1,8 +1,8 @@
 ---
 name: CodeQL (weekly)
 
-# Public repo: no pull_request triggers, so untrusted PR code never runs on the
-# self-hosted runner.
+# Public repo: this workflow deliberately has no pull_request trigger, so it
+# never runs fork PR code with security-events: write.
 on:
   schedule:
     # Mondays 06:47 UTC.
