@@ -6,6 +6,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Cancel a superseded smoke run on the same PR. Non-PR events get a
+# per-run group (run_id), so push/workflow_dispatch runs never cancel.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   smoke:
     runs-on: blacksmith-2vcpu-ubuntu-2404
